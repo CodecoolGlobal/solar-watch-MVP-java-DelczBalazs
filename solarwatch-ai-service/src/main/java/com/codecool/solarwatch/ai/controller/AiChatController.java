@@ -4,13 +4,15 @@ import com.codecool.solarwatch.ai.dto.AiChatRequest;
 import com.codecool.solarwatch.ai.dto.AiChatResponse;
 import com.codecool.solarwatch.ai.service.AiChatService;
 import jakarta.validation.Valid;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/api/ai")
-@CrossOrigin(origins = "*") // TODO: lock down origins or add JWT validation later
 public class AiChatController {
 
     private final AiChatService service;

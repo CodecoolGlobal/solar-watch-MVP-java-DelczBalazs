@@ -43,7 +43,7 @@ public class OpenWeatherClient {
         try {
             return http.getForObject(url, OpenWeatherCurrentResponseDto.class);
         } catch (HttpClientErrorException.NotFound e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "City not found for " + "weather");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "City not found for weather");
         } catch (Exception e) {
             throw new RestClientException("OpenWeather current weather failed", e);
         }

@@ -4,6 +4,7 @@ import com.codecool.solarwatch.dto.admin.CityAdminDto;
 import com.codecool.solarwatch.dto.admin.CityPatchDto;
 import com.codecool.solarwatch.dto.admin.CityUpsertDto;
 import com.codecool.solarwatch.entity.City;
+import com.codecool.solarwatch.exception.ResourceNotFoundException;
 import com.codecool.solarwatch.mapper.CityMapper;
 import com.codecool.solarwatch.repository.CityRepository;
 import lombok.RequiredArgsConstructor;
@@ -12,26 +13,33 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-@Service @RequiredArgsConstructor
+@Service
+@RequiredArgsConstructor
 public class CityAdminService {
-    private final CityRepository repo;
+
+    private final CityRepository cityRepository;
     private final CityMapper mapper;
 
-    public List<CityAdminDto> findAll() { return mapper.toDtoList(repo.findAll()); }
+    public List<CityAdminDto> findAll() {
+        return mapper.toDtoList(cityRepository.findAll());
+    }
 
     @Transactional
     public CityAdminDto create(CityUpsertDto dto) {
-        City e = mapper.toEntity(dto);
-        return mapper.toDto(repo.save(e));
+        City saved = cityRepository.save(mapper.toEntity(dto));
+        return mapper.toDto(saved);
     }
 
     @Transactional
     public CityAdminDto patch(Long id, CityPatchDto dto) {
-        City e = repo.findById(id).orElseThrow(() -> new IllegalArgumentException("City not found: " + id));
-        mapper.patch(e, dto);
-        return mapper.toDto(e);
+        City city = cityRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("City", id));
+        mapper.patch(city, dto);
+        return mapper.toDto(city);
     }
 
     @Transactional
-    public void delete(Long id) { repo.deleteById(id); }
+    public void delete(Long id) {
+        cityRepository.deleteById(id);
+    }
 }

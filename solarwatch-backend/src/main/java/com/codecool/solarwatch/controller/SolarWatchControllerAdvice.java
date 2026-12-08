@@ -2,94 +2,101 @@ package com.codecool.solarwatch.controller;
 
 import com.codecool.solarwatch.exception.CityNotFoundException;
 import com.codecool.solarwatch.exception.InvalidTimezoneException;
+import com.codecool.solarwatch.exception.ResourceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
-import java.util.Map;
 
+/** Turns exceptions into one consistent JSON error body. */
 @RestControllerAdvice
 public class SolarWatchControllerAdvice {
 
-    // Consistent error payload
     public record ApiError(
             Instant timestamp, int status, String error, String code, String message, String path
     ) {}
 
     @ExceptionHandler(CityNotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    ApiError handleCity(HttpServletRequest req, CityNotFoundException ex) {
-        return new ApiError(Instant.now(), 404, "City not found", "CITY_NOT_FOUND", ex.getMessage(), req.getRequestURI());
+    ResponseEntity<ApiError> handleCityNotFound(HttpServletRequest request, CityNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, "CITY_NOT_FOUND", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    ResponseEntity<ApiError> handleResourceNotFound(HttpServletRequest request, ResourceNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", ex.getMessage(), request);
     }
 
     @ExceptionHandler(InvalidTimezoneException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    ApiError handleTz(HttpServletRequest req, InvalidTimezoneException ex) {
-        return new ApiError(Instant.now(), 400, "Invalid timezone", "INVALID_TIMEZONE", ex.getMessage(), req.getRequestURI());
+    ResponseEntity<ApiError> handleInvalidTimezone(HttpServletRequest request, InvalidTimezoneException ex) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_TIMEZONE", ex.getMessage(), request);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    ApiError handleBadArgs(HttpServletRequest req, IllegalArgumentException ex) {
-        return new ApiError(Instant.now(), 400, "Bad request", "INVALID_INPUT", ex.getMessage(), req.getRequestURI());
+    ResponseEntity<ApiError> handleInvalidInput(HttpServletRequest request, IllegalArgumentException ex) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_INPUT", ex.getMessage(), request);
     }
 
-    // Missing required query param (e.g., city)
     @ExceptionHandler(MissingServletRequestParameterException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    ApiError handleMissingParam(HttpServletRequest req, MissingServletRequestParameterException ex) {
-        return new ApiError(Instant.now(), 400, "Bad request", "MISSING_PARAMETER", ex.getMessage(), req.getRequestURI());
+    ResponseEntity<ApiError> handleMissingParameter(HttpServletRequest request,
+                                                    MissingServletRequestParameterException ex) {
+        return error(HttpStatus.BAD_REQUEST, "MISSING_PARAMETER", ex.getMessage(), request);
     }
 
-    // Wrong type / bad format (e.g., date not ISO yyyy-MM-dd)
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    ApiError handleTypeMismatch(HttpServletRequest req, MethodArgumentTypeMismatchException ex) {
-        String raw = String.valueOf(ex.getValue());
-        String msg = "Invalid value for parameter '" + ex.getName() + "': " + raw.strip();
-        return new ApiError(Instant.now(), 400, "Bad request", "TYPE_MISMATCH", msg, req.getRequestURI());
+    ResponseEntity<ApiError> handleTypeMismatch(HttpServletRequest request,
+                                                MethodArgumentTypeMismatchException ex) {
+        String rawValue = String.valueOf(ex.getValue()).strip();
+        String message = "Invalid value for parameter '" + ex.getName() + "': " + rawValue;
+        return error(HttpStatus.BAD_REQUEST, "TYPE_MISMATCH", message, request);
     }
 
-    // Upstream API failures (OpenWeather / sunrise-sunset)
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity<ApiError> handleValidation(HttpServletRequest request, MethodArgumentNotValidException ex) {
+        String message = ex.getBindingResult().getFieldErrors().stream()
+                .map(fieldError -> fieldError.getField() + ": " + fieldError.getDefaultMessage())
+                .sorted()
+                .reduce((first, second) -> first + "; " + second)
+                .orElse("Validation failed");
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message, request);
+    }
+
+    /** OpenWeather or sunrise-sunset.org could not be reached. */
     @ExceptionHandler(RestClientException.class)
-    @ResponseStatus(HttpStatus.BAD_GATEWAY)
-    ApiError handleUpstream(HttpServletRequest req, RestClientException ex) {
-        return new ApiError(Instant.now(), 502, "Bad Gateway", "UPSTREAM_ERROR", "Failed to reach external API", req.getRequestURI());
+    ResponseEntity<ApiError> handleUpstreamFailure(HttpServletRequest request, RestClientException ex) {
+        return error(HttpStatus.BAD_GATEWAY, "UPSTREAM_ERROR", "Failed to reach external API", request);
     }
 
     @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Object> handleRse(ResponseStatusException ex,
-                                            HttpServletRequest request) {
-        var status = ex.getStatusCode();
-        var body = Map.of(
-                "timestamp", java.time.Instant.now().toString(),
-                "status", status.value(),
-                "error", status.toString(),
-                "message", ex.getReason(),
-                "path", request.getRequestURI()
-        );
-        return ResponseEntity.status(status).body(body);
+    ResponseEntity<ApiError> handleResponseStatus(HttpServletRequest request, ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        return error(status, status.name(), ex.getReason(), request);
     }
 
-    // Last-resort catch-all
+    /** Security exceptions are rethrown so Spring Security answers with 401/403. */
+    @ExceptionHandler({AuthenticationException.class, AccessDeniedException.class})
+    void rethrowSecurityException(RuntimeException ex) {
+        throw ex;
+    }
+
     @ExceptionHandler(Exception.class)
-    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-    ApiError handleGeneric(HttpServletRequest req, Exception ex) {
-        if (ex instanceof org.springframework.web.server.ResponseStatusException rse) {
-            throw rse; // let the handler above format it
-        }
-        if (ex instanceof org.springframework.security.core.AuthenticationException) {
-            throw (org.springframework.security.core.AuthenticationException) ex; // security handles as 401/403
-        }
-        return new ApiError(Instant.now(), 500, "Internal Server Error",
-                "INTERNAL_ERROR", "Unexpected error occurred", req.getRequestURI());
+    ResponseEntity<ApiError> handleUnexpected(HttpServletRequest request, Exception ex) {
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected error occurred", request);
+    }
+
+    private ResponseEntity<ApiError> error(HttpStatus status, String code, String message,
+                                           HttpServletRequest request) {
+        ApiError body = new ApiError(
+                Instant.now(), status.value(), status.getReasonPhrase(), code, message, request.getRequestURI());
+        return ResponseEntity.status(status).body(body);
     }
 }

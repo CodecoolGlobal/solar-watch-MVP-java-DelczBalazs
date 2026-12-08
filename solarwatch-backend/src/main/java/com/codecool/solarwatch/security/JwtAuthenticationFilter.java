@@ -1,5 +1,6 @@
 package com.codecool.solarwatch.security;
 
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,7 +48,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             }
             chain.doFilter(req, res);
-        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException ex) {
+        } catch (JwtException | IllegalArgumentException ex) {
             SecurityContextHolder.clearContext();
             throw new BadCredentialsException("Invalid JWT", ex);
         }

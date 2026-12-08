@@ -44,6 +44,9 @@ SolarWatch is a full-stack Java + React demo that shows authentication, external
         <li><a href="#installation">Installation</a></li>
       </ul>
     </li>
+    <li><a href="#api-documentation-openapi">API documentation (OpenAPI)</a></li>
+    <li><a href="#tests">Tests</a></li>
+    <li><a href="#roadmap">Roadmap</a></li>
     <li><a href="#usage">Usage</a></li>
     <li><a href="#contact">Contact</a></li>
     
@@ -57,6 +60,10 @@ SolarWatch is a full-stack Java + React demo that shows authentication, external
 ## About The Project
 
 A full‑stack demo showing authentication and multiple integrations on a single dashboard:
+
+SolarWatch answers a practical question: when does the sun rise and set in a given city, and what is the
+weather there right now? It is useful for planning anything that depends on daylight, such as photography,
+running, hiking or solar panel checks.
 
 - Sunrise and sunset times for a selected city
 - Weather summary cards (temperature, pressure, humidity, wind)
@@ -94,13 +101,72 @@ External APIs used:
 
 ## Architecture at a glance
 
-- solarwatch-backend (Spring Boot, :8080): authentication and solar endpoints
-- solarwatch-ai-service (Spring Boot, :8082): AI chat microservice with multi-provider support (Gemini default, OpenAI optional)
-- solarwatch-frontend (Vite React, :5173): UI with Vite proxy to backend and AI service
+```
+Browser ──> Nginx (:80) ──┬─> solarwatch-frontend   React + Vite SPA          (presentation tier)
+                          ├─> solarwatch-backend    Spring Boot REST API      (business logic tier)
+                          │        └─> PostgreSQL   users, cities, sun_times  (data tier)
+                          └─> solarwatch-ai-service Spring Boot, Gemini/OpenAI chat
+```
 
-Dev proxy (Vite):
-- /api → http://localhost:8080 (backend)
-- /api/ai → http://localhost:8082 (AI microservice)
+The backend itself is layered:
+
+| Layer | Package | Responsibility |
+|---|---|---|
+| Controller | `controller`, `security.AuthController` | HTTP endpoints, validation, DTOs in and out |
+| Service | `service`, `weather`, `security.AuthService` | Business logic, caching decisions, orchestration |
+| Repository | `repository` | Spring Data JPA access to PostgreSQL |
+| Client | `client` | Calls to OpenWeather and sunrise-sunset.org |
+
+City coordinates and sunrise/sunset times are stored in the database the first time they are requested, so
+repeated lookups do not call the external APIs again.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## API documentation (OpenAPI)
+
+The endpoints are documented with OpenAPI 3, generated from the code by springdoc.
+
+| What | URL (stack running) |
+|---|---|
+| Swagger UI, backend | http://localhost/swagger-ui/index.html |
+| OpenAPI JSON, backend | http://localhost/v3/api-docs |
+| Swagger UI, AI service | http://localhost/api/ai/swagger-ui/index.html |
+| OpenAPI JSON, AI service | http://localhost/api/ai/v3/api-docs |
+
+A static copy of both specifications is in [`docs/openapi-backend.json`](docs/openapi-backend.json) and
+[`docs/openapi-ai-service.json`](docs/openapi-ai-service.json).
+
+To call protected endpoints from Swagger UI: run `POST /api/auth/login`, copy the `token` from the response,
+click **Authorize** and paste it.
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| POST | `/api/auth/register` | public | Register a user |
+| POST | `/api/auth/login` | public | Log in, returns a JWT |
+| GET | `/api/solarwatch` | USER, ADMIN | Sunrise and sunset for a city |
+| GET | `/api/solarwatch/dashboard` | USER, ADMIN | Sunrise, sunset and current weather |
+| GET, POST | `/api/admin/cities` | ADMIN | List / create cities |
+| PATCH, DELETE | `/api/admin/cities/{id}` | ADMIN | Update / delete a city |
+| GET, POST | `/api/admin/suntimes` | ADMIN | List / create sunrise-sunset records |
+| PATCH, DELETE | `/api/admin/suntimes/{id}` | ADMIN | Update / delete a record |
+| POST | `/api/ai/chat` | public | Ask the AI assistant about a city |
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Tests
+
+Backend unit and integration tests (JUnit 5, Mockito, H2 in-memory database):
+
+```sh
+cd solarwatch-backend
+./mvnw test
+```
+
+Without a local JDK 21 the same tests run in Docker:
+
+```sh
+docker run --rm -v "$PWD/solarwatch-backend:/app" -w /app maven:3.9-eclipse-temurin-21 mvn test
+```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -118,25 +184,18 @@ Run the full stack (frontend + backend + AI microservice + database + dev Nginx 
 ### Quick start (single command)
 
 1. Open a terminal and **navigate to the project root** (the folder containing `docker-compose.yml`).
-2. Create a `.env` file with at least:
-   ```env
-   DATABASE_USERNAME=postgres
-   DATABASE_PASSWORD=postgres
-   OPENWEATHER_API_KEY=your_openweather_key
-
-   # AI provider (default: gemini)
-   AI_PROVIDER=gemini
-   GOOGLE_API_KEY=your_gemini_api_key
-   AI_GEMINI_MODEL=gemini-2.5-flash
-
-   # If you prefer OpenAI instead:
-   # AI_PROVIDER=openai
-   # AI_OPENAI_API_KEY=sk-...
-   # AI_OPENAI_MODEL=gpt-4o-mini
-
-   # Optional for the map widget
-   VITE_GOOGLE_MAPS_EMBED_KEY=your_google_maps_embed_key
+2. Copy `.env.example` to `.env` and fill in the values:
+   ```sh
+   cp .env.example .env
    ```
+   | Variable | Required | Purpose |
+   |---|---|---|
+   | `DATABASE_USERNAME`, `DATABASE_PASSWORD` | yes | Credentials of the PostgreSQL container |
+   | `APP_JWT_SECRET` | yes | Random string (32+ characters) used to sign JWT tokens; the backend does not start without it |
+   | `OPENWEATHER_API_KEY` | yes | Geocoding and current weather ([openweathermap.org](https://openweathermap.org/api)) |
+   | `DB_HOST_PORT` | no | Host port of the database, default `5433` |
+   | `AI_PROVIDER`, `GOOGLE_API_KEY` | no | AI chat (Gemini by default). Without a key only the chat panel is unavailable |
+   | `VITE_GOOGLE_MAPS_EMBED_KEY` | no | Map widget. Without a key the map is hidden |
 3. Build and start the stack in the background:
    ```sh
    docker compose up -d --build
@@ -148,10 +207,10 @@ Run the full stack (frontend + backend + AI microservice + database + dev Nginx 
 5. Open the app via the dev reverse proxy (Nginx):
    - App (proxied): http://localhost/  
      - Nginx forwards `/` → Vite dev server, `/api` → backend, `/api/ai` → AI microservice
-   - Direct services (useful for debugging):
-     - Frontend Vite: http://localhost:5173/
-     - Backend API: http://localhost:8080/
-     - AI health: http://localhost:8082/actuator/health
+   - API documentation (Swagger UI): http://localhost/swagger-ui/index.html
+   - Frontend Vite dev server directly: http://localhost:5173/
+   - The backend, the AI service and the database are only reachable inside the Docker network
+     (the database is also published on `localhost:5433` for DB tools).
 
 ### Managing the stack
 
@@ -207,9 +266,11 @@ Frontend (React + TypeScript)
 
 Backend (Spring Boot)
 
-1. Open the backend/ folder in IntelliJ IDEA.
+1. Start a PostgreSQL database named `solarwatch` and set the environment variables
+   `APP_JWT_SECRET`, `OPENWEATHER_API_KEY`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`
+   (optionally `DB_URL`, default `jdbc:postgresql://localhost:5432/solarwatch`).
 
-2. Run the project using the green arrow (from the Spring Boot main class, e.g. Application.java).
+2. Open the `solarwatch-backend/` folder in IntelliJ IDEA and run `SolarWatchApplication`.
 
    - Alternatively, you can start the backend from the terminal with:
 
@@ -218,6 +279,12 @@ Backend (Spring Boot)
    ```
 
 3. The backend will be available at http://localhost:8080/ by default.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Roadmap
+
+Known weaknesses and planned improvements are listed in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
