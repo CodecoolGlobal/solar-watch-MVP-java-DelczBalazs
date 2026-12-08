@@ -3,6 +3,7 @@ package com.codecool.solarwatch.mapper;
 import com.codecool.solarwatch.dto.admin.SunTimesAdminDto;
 import com.codecool.solarwatch.dto.admin.SunTimesPatchDto;
 import com.codecool.solarwatch.dto.admin.SunTimesUpsertDto;
+import com.codecool.solarwatch.entity.City;
 import com.codecool.solarwatch.entity.SunTimes;
 import org.springframework.stereotype.Component;
 
@@ -12,8 +13,8 @@ import java.util.List;
 @Component
 public class SunTimesMapper {
 
-    public SunTimes toEntity(SunTimesUpsertDto d) {
-        throw new UnsupportedOperationException("Provide city/date to create SunTimes via service");
+    public SunTimes toEntity(SunTimesUpsertDto d, City city) {
+        return new SunTimes(city, d.date(), d.sunriseUtc(), d.sunsetUtc(), d.dayLengthSec());
     }
 
     public void patch(SunTimes e, SunTimesPatchDto d) {
